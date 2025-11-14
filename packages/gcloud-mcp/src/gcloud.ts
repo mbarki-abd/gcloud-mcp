@@ -16,8 +16,11 @@
 
 import { z } from 'zod';
 import * as child_process from 'child_process';
+import * as path from 'path';
+import { getWindowsCloudSDKSettings } from './windows_gcloud_utils.js';
 
 export const isWindows = (): boolean => process.platform === 'win32';
+export const windowsCloudSDKSettings = getWindowsCloudSDKSettings();
 
 export const isAvailable = (): Promise<boolean> =>
   new Promise((resolve) => {
@@ -36,12 +39,33 @@ export interface GcloudInvocationResult {
   stderr: string;
 }
 
+export const getPlatformSpecificGcloudCommand = (args: string[]) : {command: string, args: string[]} => {
+  if (windowsCloudSDKSettings.isWindowsPlatform && windowsCloudSDKSettings.cloudSDKSettings) {
+    
+    const windowsPathForGcloudPy = path.join(windowsCloudSDKSettings.cloudSDKSettings?.cloudSdkRootDir, 'lib', 'gcloud.py');
+    const pythonPath = windowsCloudSDKSettings.cloudSDKSettings?.cloudSdkPython;
+    
+    return {
+      command : pythonPath,
+      args: [
+        ...windowsCloudSDKSettings.cloudSDKSettings?.cloudSdkPythonArgs,
+        windowsPathForGcloudPy,
+        ...args
+      ]
+    }
+  } else {
+    return  { command: 'gcloud', args: args };
+  }
+}
+
 export const invoke = (args: string[]): Promise<GcloudInvocationResult> =>
   new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';
+    
+    const { command: command, args: allArgs } = getPlatformSpecificGcloudCommand(args);
 
-    const gcloud = child_process.spawn('gcloud', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const gcloud = child_process.spawn(command, allArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
 
     gcloud.stdout.on('data', (data) => {
       stdout += data.toString();
